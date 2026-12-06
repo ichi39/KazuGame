@@ -1,1 +1,15 @@
 # KazuGame
+
+ブラウザであそべるゲームのおきばです。GitHub Pages で公開しています。
+
+## ゲーム一覧
+
+| ゲーム | フォルダ |
+| --- | --- |
+| ふうせんワリワリ | `games/fusen-wariwari/` |
+| ポケモンタイプ相性クイズ | `games/pokemon-type-quiz/` |
+
+## ゲームの追加のしかた
+
+1. `games/新しいフォルダ名/index.html` にゲームを置く
+2. ルートの `index.html` の `GAMES` に1件追加する
