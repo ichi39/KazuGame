@@ -21,6 +21,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .hb.pr,.hb:active{transform:translateY(3px);box-shadow:0 1px 0 #2b2b2b}
 .hb.on{background:#ffd54a}
 .badge{position:absolute;top:-8px;right:-8px;min-width:22px;height:22px;border-radius:11px;background:#ff4d4d;color:#fff;font-style:normal;font-size:13px;font-weight:800;display:none;align-items:center;justify-content:center;border:2px solid #fff;padding:0 4px;box-sizing:border-box}
+#bTop{position:fixed;left:calc(env(safe-area-inset-left) + 10px);bottom:calc(env(safe-area-inset-bottom) + 64px);width:auto;height:auto;padding:8px 12px;flex-direction:row;gap:4px;font-size:18px;font-weight:800;background:#ffd54a;display:none}
+#bTop span{font-size:14px;margin:0}
 #hint{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 12px);transform:translateX(-50%);background:rgba(255,255,255,.93);border:3px solid #2b2b2b;border-radius:14px;padding:6px 14px;font-size:15px;font-weight:800;pointer-events:none;white-space:nowrap;display:none;box-shadow:0 3px 0 #2b2b2b}
 #daiBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 12px);transform:translateX(-50%);background:#ffd54a;border:3px solid #2b2b2b;border-radius:14px;padding:6px 8px 6px 14px;font-size:14px;font-weight:800;display:none;align-items:center;gap:10px;box-shadow:0 3px 0 #2b2b2b;white-space:nowrap}
 #daiBar button,.btn{font-family:inherit;font-weight:800;font-size:15px;border:3px solid #2b2b2b;border-radius:12px;background:#fff;padding:6px 12px;box-shadow:0 3px 0 #2b2b2b;touch-action:manipulation;color:#2b2b2b;white-space:nowrap}
@@ -76,6 +78,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
     <button class="hb" id="bSnd">🔊<span>音</span></button>
   </div>
 </div>
+<button class="hb" id="bTop">⬆<span>頂上へ</span></button>
 <div id="hint"></div>
 <div id="daiBar"><span id="daiTxt"></span><span class="seg" id="daiSeg"><button data-n="1">×1</button><button data-n="5">×5</button><button data-n="10">×10</button><button data-n="max">MAX</button></span><button id="daiExit">✖</button></div>
 <div id="clear"><div class="card"><h2>ステージクリア！</h2><div id="clearTxt"></div><button class="btn buy" id="clearGo" style="font-size:20px;margin-top:8px">つぎのステージへ ▶</button></div></div>
@@ -629,6 +632,22 @@ onPress('bDai',()=>{audio();setDaiMode(!daiMode);});
 onPress('daiExit',()=>setDaiMode(false));
 onPress('clearGo',()=>{nextStage();setTimeout(lookBoss,900);});
 onPress('bBoss',lookBoss);
+onPress('bTop',climbTop);
+// いちばん高い足場（台・ビルの屋上）をさがす
+function highestTop(){
+ let best=null;
+ for(const d of S.dais){if(Math.abs(d.x-P.x)>2500)continue;const y=d.baseY+d.h;if(!best||y>best.y)best={s:d,k:1,y,x:d.x+d.w/2};}
+ for(const b of buildings){if(Math.abs(b.x-P.x)>2500)continue;const y=b.n*FH;if(!best||y>best.y)best={s:b,k:b.n,y,x:b.x+b.w/2};}
+ return best;
+}
+function climbTop(){
+ const t=highestTop();
+ if(!t||t.y<=P.y+1){toast('ここがいちばん高い所だよ！');return;}
+ goTo({s:t.s,k:t.k,x:t.x});parts.push({x:t.x,y:t.y,life:0.6,max:0.6,kind:'ring'});
+ toast('⬆ 頂上（'+Math.round(t.y/30)+'m）まで登るよ！');
+}
+let topBtnShown=null;
+function updateTopBtn(){const t=highestTop();const show=!!t&&t.y>P.y+60&&!daiMode;if(show!==topBtnShown){topBtnShown=show;document.getElementById('bTop').style.display=show?'flex':'none';}}
 document.querySelectorAll('#daiSeg button').forEach(b=>onPressEl(b,()=>{daiN=b.dataset.n==='max'?'max':+b.dataset.n;updateDaiBar();}));
 if(S.far===true)S.far=1;S.far=S.far|0;updateZoomBtn();updateSndBtn();updateWepBtn();
 
@@ -895,7 +914,7 @@ function loop(now){
   saveT+=dt;if(saveT>5){saveT=0;save();}
   jobT+=dt;if(jobT>1){jobT=0;checkJobs();}
  }
- updateCam(dt);render();updateHUD();
+ updateCam(dt);render();updateHUD();if(started)updateTopBtn();
 }
 function checkJobsTick(dt){jobT+=dt;if(jobT>1){jobT=0;checkJobs();}}
 let tickT=0;function sfxTick(){const n=performance.now();if(n-tickT<60)return;tickT=n;tone(1760,0.04,'square',0.03);}
