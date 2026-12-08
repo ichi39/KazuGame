@@ -25,6 +25,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #bTop span{font-size:14px;margin:0}
 #hint{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 12px);transform:translateX(-50%);background:rgba(255,255,255,.93);border:3px solid #2b2b2b;border-radius:14px;padding:6px 14px;font-size:15px;font-weight:800;pointer-events:none;white-space:nowrap;display:none;box-shadow:0 3px 0 #2b2b2b}
 #daiBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 12px);transform:translateX(-50%);background:#ffd54a;border:3px solid #2b2b2b;border-radius:14px;padding:6px 8px 6px 14px;font-size:14px;font-weight:800;display:none;align-items:center;gap:10px;box-shadow:0 3px 0 #2b2b2b;white-space:nowrap}
+#daiBar #daiBreak.sel{background:#ff6b6b;color:#fff}
 #daiBar button,.btn{font-family:inherit;font-weight:800;font-size:15px;border:3px solid #2b2b2b;border-radius:12px;background:#fff;padding:6px 12px;box-shadow:0 3px 0 #2b2b2b;touch-action:manipulation;color:#2b2b2b;white-space:nowrap}
 .btn.buy{background:#7be07b}.btn.go{background:#7cc8ff}.btn.get{background:#ffd54a}.btn.red{background:#ff9a9a}
 .btn:disabled{background:#ddd;color:#999;box-shadow:0 3px 0 #999;border-color:#999}
@@ -80,7 +81,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 </div>
 <button class="hb" id="bTop">⬆<span>頂上へ</span></button>
 <div id="hint"></div>
-<div id="daiBar"><span id="daiTxt"></span><span class="seg" id="daiSeg"><button data-n="1">×1</button><button data-n="5">×5</button><button data-n="10">×10</button><button data-n="max">MAX</button></span><button id="daiExit">✖</button></div>
+<div id="daiBar"><span id="daiTxt"></span><span class="seg" id="daiSeg"><button data-n="1">×1</button><button data-n="5">×5</button><button data-n="10">×10</button><button data-n="max">MAX</button></span><button id="daiBreak">🔨こわす</button><button id="daiExit">✖</button></div>
 <div id="clear"><div class="card"><h2>ステージクリア！</h2><div id="clearTxt"></div><button class="btn buy" id="clearGo" style="font-size:20px;margin-top:8px">つぎのステージへ ▶</button></div></div>
 <div id="toasts"></div>
 <div id="panel"><div class="card"><div class="ph"><h2 id="ptitle"></h2><span class="money" id="pmoney"></span><button class="btn" id="pclose">✖</button></div><div id="pbody"></div></div></div>
@@ -491,8 +492,29 @@ const daiUpCost=d=>Math.round((20+25*Math.pow(d.steps,1.7))*daiDisc());
 let daiN=1;
 function addSteps(d,n){let k=0;const lim=n==='max'?1000:n;while(k<lim){const c=daiUpCost(d);if(S.coins<c)break;S.coins-=c;S.daiSpent+=c;d.steps++;k++;}return k;}
 function stepsCost(steps,n){let c=0;for(let i=0;i<n;i++)c+=Math.round((20+25*Math.pow(steps+i,1.7))*daiDisc());return c;}
+let breakMode=false;
+function daiValue(d){return Math.round(40*daiDisc())+stepsCost(1,d.steps-1);}
+function descendants(d){const out=[d];for(let i=0;i<out.length;i++)for(const c of S.dais)if(c.parent===out[i].id)out.push(c);return out;}
+function breakDai(d){
+ const gone=descendants(d);const ids=new Set(gone.map(g=>g.id));
+ let refund=0;for(const g of gone)refund+=Math.floor(daiValue(g)*0.5);
+ S.coins+=refund;S.daiSpent=Math.max(0,S.daiSpent-refund*2);
+ // こわれる演出
+ for(const g of gone){for(let k=0;k<Math.min(40,6+g.steps*2);k++){const a=rnd(0,6.28),sp=rnd(60,260);parts.push({x:g.x+rnd(0,g.w),y:g.baseY+rnd(0,g.h),vx:Math.cos(a)*sp,vy:Math.sin(a)*sp+120,life:0.9,max:0.9,color:k%2?'#c98b4a':'#7a4a20',kind:'bit'});}}
+ S.dais=S.dais.filter(x=>!ids.has(x.id));for(const id of ids)structMap.delete(id);
+ recomputeDais();
+ // 上に乗っていたら下の足場へ落ちる
+ const onIt=P.s&&chain(P.s).some(x=>ids.has(x.id));
+ if(onIt||P.path.some(pt=>pt.s&&chain(pt.s).some(x=>ids.has(x.id)))){
+  P.path=[];P.pending=null;const srf=pickSurface(P.x,P.y+1)||{s:null,k:0,y:0};const nn=norm(srf.s,srf.k);P.s=nn.s;P.k=nn.k;P.y=levelY(P.s,P.k);
+ }
+ for(const b of balloons)if(b.st==='land')b.st='fall';
+ noise(0.35,0.4);tone(110,0.3,'sawtooth',0.12,50);
+ toast('🔨 台を'+(gone.length>1?gone.length+'こ':'')+'こわした！ +'+fmt(refund)+'🪙');save();
+}
 function daiTap(w){
  const hit=daiAt(w);
+ if(breakMode){if(hit)breakDai(hit);else toast('こわしたい台をタップしてね');return;}
  if(hit){
   if(P.moving){toast('歩いているあいだは高くできないよ');return;}
   const c=daiUpCost(hit);if(S.coins<c){toast('コインがたりないよ（'+fmt(c)+'🪙）');return;}
@@ -623,11 +645,12 @@ function updateZoomBtn(){const b=document.getElementById('bZoom');b.classList.to
 onPress('bSnd',()=>{S.muted=!S.muted;updateSndBtn();save();});
 function updateSndBtn(){document.getElementById('bSnd').firstChild.textContent=S.muted?'🔇':'🔊';}
 const daiBar=document.getElementById('daiBar');
-function setDaiMode(on){daiMode=on;document.getElementById('bDai').classList.toggle('on',on);daiBar.style.display=on?'flex':'none';updateDaiBar();}
+function setDaiMode(on){daiMode=on;if(!on)breakMode=false;document.getElementById('bDai').classList.toggle('on',on);daiBar.style.display=on?'flex':'none';updateDaiBar();}
 function updateDaiBar(){
- document.querySelectorAll('#daiSeg button').forEach(b=>b.classList.toggle('sel',(b.dataset.n==='max'?'max':+b.dataset.n)===daiN));
+ document.querySelectorAll('#daiSeg button').forEach(b=>b.classList.toggle('sel',!breakMode&&(b.dataset.n==='max'?'max':+b.dataset.n)===daiN));
+ document.getElementById('daiBreak').classList.toggle('sel',breakMode);
  const per=daiN==='max'?'買えるだけ':daiN+'だん';
- document.getElementById('daiTxt').textContent=`🧱 置く・高くする：${per}`;}
+ document.getElementById('daiTxt').textContent=breakMode?'🔨 こわす台をタップ（半分もどる）':`🧱 置く・高くする：${per}`;}
 onPress('bDai',()=>{audio();setDaiMode(!daiMode);});
 onPress('daiExit',()=>setDaiMode(false));
 onPress('clearGo',()=>{nextStage();setTimeout(lookBoss,900);});
@@ -648,7 +671,8 @@ function climbTop(){
 }
 let topBtnShown=null;
 function updateTopBtn(){const t=highestTop();const show=!!t&&t.y>P.y+60&&!daiMode;if(show!==topBtnShown){topBtnShown=show;document.getElementById('bTop').style.display=show?'flex':'none';}}
-document.querySelectorAll('#daiSeg button').forEach(b=>onPressEl(b,()=>{daiN=b.dataset.n==='max'?'max':+b.dataset.n;updateDaiBar();}));
+document.querySelectorAll('#daiSeg button').forEach(b=>onPressEl(b,()=>{breakMode=false;daiN=b.dataset.n==='max'?'max':+b.dataset.n;updateDaiBar();}));
+onPress('daiBreak',()=>{breakMode=!breakMode;updateDaiBar();});
 if(S.far===true)S.far=1;S.far=S.far|0;updateZoomBtn();updateSndBtn();updateWepBtn();
 
 function toast(t){const box=document.getElementById('toasts');const d=document.createElement('div');d.className='toast';d.textContent=t;box.appendChild(d);while(box.children.length>3)box.firstChild.remove();setTimeout(()=>d.remove(),2200);}
@@ -748,7 +772,8 @@ function drawDai(d){
  ctx.moveTo(x0+5+OX,-(y0+OY));ctx.lineTo(x0+5+OX,-(y1+OY));ctx.moveTo(x0+19+OX,-(y0+OY));ctx.lineTo(x0+19+OX,-(y1+OY));
  for(let y=y0+14;y<y1;y+=18){ctx.moveTo(x0+5+OX,-(y+OY));ctx.lineTo(x0+19+OX,-(y+OY));}
  ctx.stroke();
- if(daiMode&&!S.dais.some(c=>c.parent===d.id)){ctx.fillStyle='#fff';ctx.strokeStyle=INK;ctx.lineWidth=4;ctx.font='bold 15px sans-serif';ctx.textAlign='center';const t=daiN==='max'?'⬆MAX':'⬆'+daiN+'だん '+fmt(stepsCost(d.steps,daiN))+'🪙';ctx.strokeText(t,x0+d.w/2+DX/2,-(y1+DY+14));ctx.fillText(t,x0+d.w/2+DX/2,-(y1+DY+14));}
+ if(daiMode&&breakMode){ctx.fillStyle='#ffdede';ctx.strokeStyle=INK;ctx.lineWidth=5;ctx.font='bold 22px sans-serif';ctx.textAlign='center';const t='🔨+'+fmt(Math.floor(daiValue(d)*0.5));const ly=-(y1-Math.min(40,d.h/2));ctx.strokeText(t,x0+d.w/2,ly);ctx.fillText(t,x0+d.w/2,ly);}
+ else if(daiMode&&!S.dais.some(c=>c.parent===d.id)){ctx.fillStyle='#fff';ctx.strokeStyle=INK;ctx.lineWidth=4;ctx.font='bold 15px sans-serif';ctx.textAlign='center';const t=daiN==='max'?'⬆MAX':'⬆'+daiN+'だん '+fmt(stepsCost(d.steps,daiN))+'🪙';ctx.strokeText(t,x0+d.w/2+DX/2,-(y1+DY+14));ctx.fillText(t,x0+d.w/2+DX/2,-(y1+DY+14));}
 }
 function drawPerson(x,y,face,walk,moving,cap,sc,aim,pow,water){
  ctx.save();ctx.translate(x,-y);ctx.scale(sc,sc);
