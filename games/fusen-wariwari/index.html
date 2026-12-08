@@ -17,6 +17,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #right{display:flex;gap:8px;pointer-events:auto}
 .hb{position:relative;width:58px;height:58px;border-radius:16px;background:#fff;border:3px solid #2b2b2b;box-shadow:0 4px 0 #2b2b2b;font-size:24px;line-height:1;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:manipulation;font-family:inherit;color:#2b2b2b}
 .hb span{font-size:10px;font-weight:800;margin-top:3px}
+@media (max-width:760px){.hb{width:48px;height:48px;font-size:20px;border-radius:13px}.hb span{font-size:9px}#right{gap:6px}.pill{font-size:18px}.pill.small{font-size:11px}}
 .hb.pr,.hb:active{transform:translateY(3px);box-shadow:0 1px 0 #2b2b2b}
 .hb.on{background:#ffd54a}
 .badge{position:absolute;top:-8px;right:-8px;min-width:22px;height:22px;border-radius:11px;background:#ff4d4d;color:#fff;font-style:normal;font-size:13px;font-weight:800;display:none;align-items:center;justify-content:center;border:2px solid #fff;padding:0 4px;box-sizing:border-box}
@@ -70,6 +71,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
     <button class="hb" id="bCrew">👥<span>なかま</span><i class="badge" id="badge"></i></button>
     <button class="hb" id="bWep" style="display:none">🏹<span>弓</span></button>
     <button class="hb" id="bDai">🧱<span>台</span></button>
+    <button class="hb" id="bBoss">👑<span>ボス</span></button>
     <button class="hb" id="bZoom">🔍<span>ズーム</span></button>
     <button class="hb" id="bSnd">🔊<span>音</span></button>
   </div>
@@ -146,6 +148,8 @@ const stageMult=()=>Math.pow(2,S.stage-1);
 const bossMaxHp=()=>15+10*(S.stage-1);
 const bossBaseY=()=>1500+(S.stage-1)*600;
 const boss={x:1100,y:1500,flash:0};
+let bossCx=1100,lookT=0;
+function lookBoss(){if(!(S.bossHp>0))return;lookT=2.8;const m=Math.max(0,Math.round((boss.y-P.y)/30));toast('👑 ボス風船はここ！'+(m>0?' あと'+m+'m上':''));}
 
 // ================= 世界（ビル・台） =================
 const structMap=new Map();
@@ -299,7 +303,9 @@ function solveAngle(dx,dy,v){const v2=v*v,disc=v2*v2-G*(G*dx*dx+2*dy*v2);if(disc
 
 function updateBoss(dt){
  if(S.bossHp==null)S.bossHp=bossMaxHp();
- boss.x=1100+Math.sin(gameT*0.3)*250;boss.y=bossBaseY()+Math.sin(gameT*0.8)*20;
+ const goal=Math.max(500,P.x+350);bossCx+=clamp(goal-bossCx,-45*dt,45*dt);
+ boss.x=bossCx+Math.sin(gameT*0.3)*180;boss.y=bossBaseY()+Math.sin(gameT*0.8)*20;
+ lookT=Math.max(0,lookT-dt);
  boss.flash=Math.max(0,boss.flash-dt);
 }
 function hitBoss(){
@@ -329,7 +335,7 @@ function nextStage(){
  P.path=[];P.pending=null;P.s=null;P.k=0;P.x=150;P.y=0;
  balloons.length=0;arrows.length=0;drops.length=0;parts.length=0;
  for(let i=0;i<10;i++)spawnBalloon();
- cam.x=P.x;cam.y=300;
+ cam.x=P.x;cam.y=300;bossCx=1100;
  document.getElementById('clear').style.display='none';
  if(daiMode)setDaiMode(false);
  save();toast(theme().icon+' ステージ'+S.stage+'「'+theme().name+'」スタート！');
@@ -414,12 +420,13 @@ let viewH=700;
 function toScreen(x,y){return{x:(x-cam.x)*cam.s+W/2,y:H/2-(y-cam.y)*cam.s};}
 function toWorld(sx,sy){return{x:(sx-W/2)/cam.s+cam.x,y:cam.y-(sy-H/2)/cam.s};}
 function updateCam(dt){
- const vh=[700,1400,2600][S.far|0]||700;viewH=lerp(viewH,vh,Math.min(1,dt*5));
+ let vh=[700,1400,2600][S.far|0]||700;if(lookT>0)vh=Math.max(vh,1100);viewH=lerp(viewH,vh,Math.min(1,dt*5));
  cam.s=H/viewH;
  let tx=P.x+P.face*60,ty=P.y+viewH*0.22;
+ if(lookT>0){tx=boss.x;ty=boss.y-viewH*0.05;}
  const L=aimLaunch();if(L){tx+=L.dx*150;ty+=L.dy*viewH*0.18;}
  ty=Math.max(ty,viewH*0.27);
- const k=Math.min(1,dt*4);cam.x=lerp(cam.x,tx,k);cam.y=lerp(cam.y,ty,k);
+ const k=Math.min(1,dt*(lookT>0?2.5:4));cam.x=lerp(cam.x,tx,k);cam.y=lerp(cam.y,ty,k);
 }
 
 // ================= 入力 =================
@@ -620,7 +627,8 @@ function updateDaiBar(){
  document.getElementById('daiTxt').textContent=`🧱 置く・高くする：${per}`;}
 onPress('bDai',()=>{audio();setDaiMode(!daiMode);});
 onPress('daiExit',()=>setDaiMode(false));
-onPress('clearGo',nextStage);
+onPress('clearGo',()=>{nextStage();setTimeout(lookBoss,900);});
+onPress('bBoss',lookBoss);
 document.querySelectorAll('#daiSeg button').forEach(b=>onPressEl(b,()=>{daiN=b.dataset.n==='max'?'max':+b.dataset.n;updateDaiBar();}));
 if(S.far===true)S.far=1;S.far=S.far|0;updateZoomBtn();updateSndBtn();updateWepBtn();
 
@@ -833,10 +841,13 @@ function render(){
   const cx=clamp(s.x,18,W-18),cy=clamp(s.y,90,H-18);const an=Math.atan2(s.y-cy,s.x-cx);
   ctx.save();ctx.translate(cx,cy);ctx.rotate(an);ctx.fillStyle=b.color;ctx.strokeStyle=INK;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(-7,-8);ctx.lineTo(-7,8);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();}
  if(S.bossHp>0){const s=toScreen(boss.x,boss.y);if(s.x<0||s.x>W||s.y<0||s.y>H){
-  const cx=clamp(s.x,40,W-40),cy=clamp(s.y,120,H-30);const an=Math.atan2(s.y-cy,s.x-cx);
-  ctx.save();ctx.translate(cx,cy);ctx.fillStyle=theme().boss;ctx.strokeStyle=INK;ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,20,0,7);ctx.fill();ctx.stroke();
-  ctx.fillStyle='#fff';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('BOSS',0,0);
-  ctx.rotate(an);ctx.fillStyle=INK;ctx.beginPath();ctx.moveTo(32,0);ctx.lineTo(22,-7);ctx.lineTo(22,7);ctx.closePath();ctx.fill();ctx.restore();}}
+  const cx=clamp(s.x,50,W-50),cy=clamp(s.y,130,H-80);const an=Math.atan2(s.y-cy,s.x-cx);const pu=1+Math.sin(gameT*6)*0.12;
+  ctx.save();ctx.translate(cx,cy);
+  ctx.save();ctx.rotate(an);ctx.fillStyle=theme().boss;ctx.strokeStyle=INK;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(48*pu,0);ctx.lineTo(26,-16);ctx.lineTo(26,16);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
+  ctx.scale(pu,pu);ctx.fillStyle=theme().boss;ctx.strokeStyle=INK;ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,26,0,7);ctx.fill();ctx.stroke();
+  ctx.font='20px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('👑',0,-2);ctx.restore();
+  const m=Math.round((boss.y-P.y)/30);const lbl=m>0?'ボス あと'+m+'m':'ボス';
+  ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.lineWidth=4;ctx.strokeStyle=INK;ctx.fillStyle='#fff';const ly=cy+(cy>H-120?-40:42);const lx=clamp(cx,60,W-62);ctx.strokeText(lbl,lx,ly);ctx.fillText(lbl,lx,ly);}}
  // 引っぱりガイド
  if(ptr&&ptr.aim){ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=4;ctx.setLineDash([8,8]);ctx.beginPath();ctx.moveTo(ptr.sx,ptr.sy);ctx.lineTo(ptr.cx,ptr.cy);ctx.stroke();ctx.setLineDash([]);
   ctx.fillStyle='rgba(255,255,255,.5)';ctx.beginPath();ctx.arc(ptr.sx,ptr.sy,16,0,7);ctx.fill();ctx.fillStyle='#ffd23a';ctx.strokeStyle=INK;ctx.lineWidth=3;ctx.beginPath();ctx.arc(ptr.cx,ptr.cy,14,0,7);ctx.fill();ctx.stroke();
@@ -863,7 +874,7 @@ function updateHUD(){
  else if(!S.dais.length&&S.coins>=40)h='🧱 台を置くと、もっと高い風船に届くよ';
  else if(!S.crew.length&&S.coins>=60)h='👥 なかまをやとってみよう';
  else if(S.popped<40&&S.maxH<600)h='⬆ 高い所ほど風船が多く、金の風船も出やすい！';
- else if(S.bossHp>0&&S.popped<120&&S.stage===1)h='👑 空高くのボス風船を矢で割るとステージクリア！';
+ else if(S.bossHp>0&&S.popped<120&&S.stage===1)h='👑 空高くのボス風船を矢で割るとクリア！ 右上の👑ボタンで場所がわかるよ';
  if(h!==lastHint){lastHint=h;hintEl.style.display=h?'block':'none';if(h)hintEl.textContent=h;}
 }
 
@@ -898,7 +909,7 @@ addEventListener('pagehide',save);
 resize();
 document.getElementById('title').addEventListener('pointerdown',()=>{audio();started=true;document.getElementById('title').style.display='none';
  for(let i=0;i<10;i++)spawnBalloon();
- if(S.bossHp===0)setTimeout(showClear,500,0);
+ if(S.bossHp===0)setTimeout(showClear,500,0);else setTimeout(lookBoss,900);
  checkJobs();const back=S.crew.filter(p=>p.state==='back').length;if(back)toast('👥 なかまが'+back+'人 帰ってきているよ！');
 });
 requestAnimationFrame(loop);
