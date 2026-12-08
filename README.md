@@ -6,7 +6,7 @@
 
 | ゲーム | フォルダ |
 | --- | --- |
-| ふうせんワリワリ | `games/fusen-wariwari/` |
+| 風船パンパン | `games/fusen-wariwari/` |
 | ポケモンタイプ相性クイズ | `games/pokemon-type-quiz/` |
 
 ## ゲームの追加のしかた
