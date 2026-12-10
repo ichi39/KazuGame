@@ -68,6 +68,20 @@
     box-shadow: 0 3px 0 var(--ink);
   }
   footer { text-align: center; margin-top: 36px; font-size: 13px; color: #555; }
+  .links { max-width: 960px; margin: 36px auto 0; text-align: center; }
+  .links h2 { margin: 0 0 12px; font-size: 18px; font-weight: 800; }
+  .links div { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .links a {
+    font-weight: 800;
+    color: inherit;
+    text-decoration: none;
+    background: #fffaf0;
+    border: 3px solid var(--ink);
+    border-radius: 12px;
+    padding: 8px 18px;
+    box-shadow: 0 3px 0 var(--ink);
+  }
+  .links a:active { transform: translateY(3px); box-shadow: none; }
 </style>
 </head>
 <body>
@@ -77,6 +91,15 @@
 </header>
 
 <main class="grid" id="games"></main>
+
+<!-- ほかのゲームおきばへのリンク -->
+<nav class="links" aria-label="ほかのゲームおきば">
+  <h2>ほかのゲームおきば</h2>
+  <div>
+    <a href="https://ichi39.github.io/RinGame/">RinGame →</a>
+    <a href="https://ichi39.github.io/SimpleGames/">SimpleGames →</a>
+  </div>
+</nav>
 
 <footer>ゲームは どんどん ふえるよ</footer>
 
