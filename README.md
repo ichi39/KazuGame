@@ -6,6 +6,7 @@
 
 | ゲーム | フォルダ |
 | --- | --- |
+| 2048BLOCK | `games/2048block/` |
 | 風船パンパン | `games/fusen-wariwari/` |
 | ポケモンタイプ相性クイズ | `games/pokemon-type-quiz/` |
 
