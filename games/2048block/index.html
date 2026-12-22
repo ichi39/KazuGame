@@ -4186,7 +4186,7 @@ for (const [id, fn] of [['bGet', () => doGet()], ['bPut', () => doPut()]]) {
   $(id).addEventListener('click', e => { if (e.detail === 0) fn(); });
 }
 
-let near = null, mergeT = null;
+let near = null, mergeT = null, touchD = 9;   // touchD = 合体相手までの距離
 function findTargets() {
   near = mergeT = null; let bd = 1.15, md = 1.6;
   for (const b of blocks) {
@@ -4195,6 +4195,7 @@ function findTargets() {
     if (d < bd) { bd = d; near = b; }
     if (P.hold && b.n === P.hold.n && d < md) { md = d; mergeT = b; }
   }
+  touchD = md;
 }
 function lift(b) { P.hold = b; b.state = 'held'; b.pop.visible = false; b.fx = b.x; b.fz = b.z; b.fy = b.y; b.lt = 0; }
 function doGet() {
@@ -4204,11 +4205,14 @@ function doGet() {
   lift(b); sfx.get();
 }
 function settle(b, x, z) { b.state = 'ground'; b.x = x; b.z = z; b.y = 0; b.t = 0; b.bounce = .5; P.hold = null; }
+function merge(m, h) {   // h を m に重ねて2倍にする
+  removeBlock(h); h.state = 'gone'; S.merges++; setN(m, m.n + 1); m.t = 0;
+  burst(m.x, m.size / 2, m.z, 16, colorOf(m.n), 5); sfx.merge(m.n); save();
+}
 function doPut() {
   const h = P.hold; if (!h) return; findTargets();
   if (mergeT) {
-    const m = mergeT; P.hold = null; removeBlock(h); S.merges++; setN(m, m.n + 1); m.t = 0;
-    burst(m.x, m.size / 2, m.z, 16, colorOf(m.n), 5); sfx.merge(m.n); save(); return;
+    P.hold = null; merge(mergeT, h); return;
   }
   const r = h.size / 2 + .75; settle(h, P.x + Math.sin(P.dir) * r, P.z + Math.cos(P.dir) * r); keepIn(h); sfx.put();
 }
@@ -4321,7 +4325,7 @@ function hintText() {
   if (blocks.length >= MAX_BLOCKS && !P.hold) return 'ブロックがいっぱい！ 合体させると、また降ってくるよ';
   if (S.merges === 0) {
     if (walked < 2.5) return '画面をなぞると歩くよ';
-    return P.hold ? '同じ数字のブロックに近づいて「合体」' : 'ブロックに近づいて「もつ」';
+    return P.hold ? '同じ数字のブロックにぶつけると合体するよ' : 'ブロックに近づいて「もつ」';
   }
   if (!S.bought && UPS.some(canBuy)) return 'お金がたまった！ アップグレードしよう';
   if (S.boss === 0 && S.best >= bossN(0)) return `${numStr(S.best)} のブロックを持って、ボスにぶつけよう`;
@@ -4370,10 +4374,14 @@ function step(dt) {
   }
   const gr = blocks.filter(b => b.state === 'ground'), k = Math.min(1, dt * 14);
   for (let i = 0; i < gr.length; i++) {
-    const a = gr[i];
+    const a = gr[i]; if (a.state !== 'ground') continue;
     for (let j = i + 1; j < gr.length; j++) {
       const b = gr[j], r = (a.size + b.size) / 2 + .12, dx = b.x - a.x, dz = b.z - a.z, ox = r - Math.abs(dx), oz = r - Math.abs(dz);
-      if (ox <= 0 || oz <= 0) continue;
+      if (ox <= 0 || oz <= 0 || b.state !== 'ground') continue;
+      if (a.n === b.n) {   // 同じ数字どうしが触れたら合体（連鎖が目で見えるように、合体直後は少し待つ）
+        if (a.bounce < .6 && b.bounce < .6) { a.x += dx / 2; a.z += dz / 2; merge(a, b); }
+        continue;
+      }
       if (ox < oz) { const m = ox * .5 * k * (dx < 0 ? -1 : 1); a.x -= m; b.x += m; } else { const m = oz * .5 * k * (dz < 0 ? -1 : 1); a.z -= m; b.z += m; }
     }
     const r = a.size / 2 + .3, dx = P.x - a.x, dz = P.z - a.z, ox = r - Math.abs(dx), oz = r - Math.abs(dz);
@@ -4384,6 +4392,7 @@ function step(dt) {
   P.x = Math.max(-W + .3, Math.min(W - .3, P.x)); P.z = Math.max(-H + .3, Math.min(H - .3, P.z));
   // お金：置いてあるブロックが2秒に1回
   for (const b of gr) {
+    if (b.state !== 'ground') continue;
     b.t += dt;
     if (b.t >= EARN_SEC) { b.t -= EARN_SEC; const v = earnOf(b.n) * mulOf(S.up.mul); S.money += v; S.earned += v; b.pop.material = popMat('+' + fmt(v)); b.popT = 0; }
   }
@@ -4409,6 +4418,7 @@ function step(dt) {
     if (q >= 1) winBoss(b);
   }
   findTargets();
+  if (P.hold && mergeT && touchD < .4 && P.hold.lt >= 1) { doPut(); findTargets(); }   // 持ったままぶつかっても合体
   saveT += dt; if (saveT > 3) { saveT = 0; save(); }
 }
 const cam = { x: 0, z: 0, shake: 0, dist: 20 };
