@@ -3943,7 +3943,9 @@ const mulOf = lv => 1 + .2 * lv;  // 金のばいりつ
 const MAX_SPEED = 9;
 const spawnSec = lv => Math.round(50 * .78 ** lv) / 10;  // 5秒 → 3.9秒 → …
 const round2 = v => { if (v < 100) return Math.round(v); const p = 10 ** (Math.floor(Math.log10(v)) - 1); return Math.round(v / p) * p; };
-const COST = { num: lv => round2(12 * 16 ** lv), spd: lv => round2(32 * 6 ** lv), mul: lv => round2(25 * 4 ** lv) };
+const COST = { num: lv => round2(12 * 16 ** lv), spd: lv => round2(32 * 6 ** lv), mul: lv => round2(25 * 4 ** lv), rock: lv => round2(60 * 8 ** lv) };
+const ROCK_SEC = 8;               // 岩が転がってくる間隔（秒）
+const MAX_ROCKS = 7;              // 岩アップグレードの最大（1回に最大8個）
 const bossN = i => i < 4 ? 4 + 2 * i : 11 + 2 * (i - 4);  // 16, 64, 256, 1024, 2048, 8192…
 const bossPrize = i => earnOf(bossN(i)) * 12 * mulOf(S.up.mul);
 
@@ -3961,7 +3963,7 @@ const exact = n => (1n << BigInt(n)).toLocaleString('ja-JP');
 
 /* ===== セーブデータ ===== */
 const KEY = 'block2048_v1';
-const S = { money: 0, up: { num: 0, spd: 0, mul: 0 }, blocks: null, boss: 0, made: {}, best: 0, merges: 0, time: 0, earned: 0, name: '', mute: false, bought: false };
+const S = { money: 0, up: { num: 0, spd: 0, mul: 0, rock: 0 }, blocks: null, boss: 0, made: {}, best: 0, merges: 0, time: 0, earned: 0, name: '', mute: false, bought: false };
 try { const j = JSON.parse(localStorage.getItem(KEY)); if (j) { const up = Object.assign({}, S.up, j.up); Object.assign(S, j); S.up = up; } } catch (e) {}
 let wiping = false;
 function save() {
@@ -3985,6 +3987,7 @@ const sfx = {
   get() { tone(420, 0, .09, 'triangle', .12, 640); }, put() { tone(260, 0, .1, 'triangle', .14, 150); },
   merge(n) { const k = n % 15, f = 262 * 2 ** ((SCALE[k % 5] + 12 * Math.floor(k / 5)) / 12); tone(f, 0, .16); tone(f * 1.5, .08, .22); tone(f * 2, .16, .3); },
   land() { tone(150, 0, .07, 'sine', .1, 80); }, buy() { tone(660, 0, .09); tone(990, .08, .16); }, no() { tone(180, 0, .14, 'square', .05, 120); },
+  roll() { tone(75, 0, .7, 'sawtooth', .05, 50); }, hit() { tone(170, 0, .16, 'square', .1, 45); tone(420, 0, .18, 'triangle', .1, 900); }, crack() { tone(130, 0, .14, 'square', .07, 50); },
   boom() { tone(200, 0, .5, 'sawtooth', .14, 40);[523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .25 + i * .09, .28)); }
 };
 
@@ -4078,7 +4081,7 @@ function makeBlock(n, x, z, y = 0) {
   [-.35, 0, .35].forEach((dx, i) => { const l = new T.Mesh(lineGeo, inkMat); l.position.set(dx, 1.35 + (i % 2) * .12, 0); lines.add(l); });
   g.add(lines);
   const pop = new T.Sprite(popMat('+1')); pop.visible = false; pop.renderOrder = 5; scene.add(pop);
-  const b = { n, x, z, y, vy: 0, g, mesh, lines, pop, popT: 9, t: 0, size: sizeOf(n), show: sizeOf(n), bounce: 0, state: y > 0 ? 'fall' : 'ground' };
+  const b = { n, x, z, y, vy: 0, g, mesh, lines, pop, popT: 9, t: 0, size: sizeOf(n), show: sizeOf(n), bounce: 0, vx: 0, vz: 0, state: y > 0 ? 'fall' : 'ground' };
   scene.add(g); blocks.push(b); note(n); return b;
 }
 function removeBlock(b) { scene.remove(b.g, b.pop); blocks.splice(blocks.indexOf(b), 1); }
@@ -4134,6 +4137,49 @@ function winBoss(b) {
   burst(BX, 2, BZ, 90, 0x7fca86, 9); burst(BX, 2, BZ, 40, BOSS[S.boss % 5][1], 7); sfx.boom(); cam.shake = .5;
   boss.state = 'dead'; boss.t = 0; S.boss++;
   b.state = 'fall'; b.vy = 7; b.y = 2; b.tx = BX + (Math.random() - .5) * 3; b.tz = BZ + BR + b.size / 2 + 1; save();
+}
+
+/* ===== 岩（横から転がってきて、最初にぶつかった物で壊れる） ===== */
+const ROCK_R = .8, rocks = [], rockGeo = new T.SphereGeometry(ROCK_R, 9, 7);
+{ // 球の頂点をでこぼこにずらす（同じ場所の頂点は同じだけ動かして、すき間を作らない）
+  const p = rockGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), q = Math.sin(Math.round(x * 50) * 12.9 + Math.round(y * 50) * 78.2 + Math.round(z * 50) * 37.7) * 4375.5, k = .86 + (q - Math.floor(q)) * .24; p.setXYZ(i, x * k, y * k, z * k); }
+}
+const rockMat = new T.MeshLambertMaterial({ color: 0x9a958c, flatShading: true }), rockRim = new T.MeshBasicMaterial({ color: INK, side: 1 });
+let rockT = 4, rockTold = false;
+const rockQ = [];   // これから出る岩の残り時間
+function addRock(dir = Math.random() < .5 ? 1 : -1, z) {
+  if (z === undefined) { // だいたいはブロックのある列をねらう
+    const g = blocks.filter(b => b.state === 'ground'), t = g[Math.floor(Math.random() * g.length)];
+    z = t && Math.random() < .75 ? t.z + (Math.random() - .5) * .8 : (Math.random() * 2 - 1) * (H - 1);
+    z = Math.max(-H + 1, Math.min(H - 1, z));
+  }
+  const g = new T.Group(), m = new T.Mesh(rockGeo, rockMat), o = new T.Mesh(rockGeo, rockRim); m.castShadow = true; o.scale.setScalar(1.08); g.add(m, o); scene.add(g);
+  rocks.push({ x: -dir * (W + 7), y: 0, z, dir, vy: 0, g }); sfx.roll();
+}
+function breakRock(k) { const i = rocks.indexOf(k); if (i < 0) return; rocks.splice(i, 1); scene.remove(k.g); burst(k.x, k.y + ROCK_R, k.z, 14, 0x9a958c, 6); sfx.crack(); }
+function blast(b, dir) {   // ブロックを吹っ飛ばす。近くに同じ数字があれば、そっちへ飛びやすい
+  let ax = dir, az = (Math.random() - .5) * 1.1, sp = 13 + Math.random() * 5, bd = 9;
+  if (Math.random() < .65) for (const o of blocks) {
+    if (o === b || o.state !== 'ground' || o.n !== b.n) continue;
+    const dx = o.x - b.x, dz = o.z - b.z, d = Math.hypot(dx, dz);
+    if (d < bd && dx * dir / d > -.1) { bd = d; ax = dx; az = dz; sp = Math.max(13, d * 3.2); }
+  }
+  const l = Math.hypot(ax, az) || 1; b.vx = ax / l * sp; b.vz = az / l * sp; b.vy = 6; b.y = .01; sfx.hit();
+}
+function stepRocks(dt) {
+  if (S.merges > 0) rockT -= dt;   // 最初の合体を覚えるまでは出さない
+  if (rockT <= 0) { rockT = ROCK_SEC; for (let i = 0; i <= S.up.rock; i++) rockQ.push(i * .45 + Math.random() * .4); if (!rockTold) { rockTold = true; if (S.merges < 20) toast('岩が転がってくるよ！'); } }
+  for (let i = rockQ.length - 1; i >= 0; i--) if ((rockQ[i] -= dt) <= 0) { rockQ.splice(i, 1); addRock(); }
+  for (const k of rocks.slice()) {
+    if (!rocks.includes(k)) continue;
+    k.x += k.dir * 9 * dt;
+    if (k.x * k.dir > W + 1.2) { k.vy -= 25 * dt; k.y += k.vy * dt; if (k.y < -.35) { breakRock(k); continue; } }   // 紙のはしから机に落ちる
+    const b = blocks.find(b => b.state === 'ground' && b.y < 1 && Math.abs(b.x - k.x) < b.size / 2 + ROCK_R * .9 && Math.abs(b.z - k.z) < b.size / 2 + ROCK_R * .75);
+    if (b) { blast(b, k.dir); breakRock(k); continue; }
+    if (boss.state === 'idle' && Math.hypot(k.x - BX, k.z - BZ) < 1.7 + ROCK_R) { boss.shake = .6; breakRock(k); continue; }
+    const o = rocks.find(o => o !== k && Math.hypot(o.x - k.x, o.z - k.z) < ROCK_R * 1.9); if (o) { breakRock(o); breakRock(k); }
+  }
 }
 
 /* ===== かみふぶき（お札と破片） ===== */
@@ -4197,16 +4243,16 @@ function findTargets() {
   }
   touchD = md;
 }
-function lift(b) { P.hold = b; b.state = 'held'; b.pop.visible = false; b.fx = b.x; b.fz = b.z; b.fy = b.y; b.lt = 0; }
+function lift(b) { P.hold = b; b.state = 'held'; b.vx = b.vz = b.vy = 0; b.pop.visible = false; b.fx = b.x; b.fz = b.z; b.fy = b.y; b.lt = 0; }
 function doGet() {
   findTargets(); if (!near) return;
   const h = P.hold, b = near;
   if (h) { if (h.n === b.n) return doPut(); settle(h, b.x, b.z); }   // 持っている時は持ちかえ
   lift(b); sfx.get();
 }
-function settle(b, x, z) { b.state = 'ground'; b.x = x; b.z = z; b.y = 0; b.t = 0; b.bounce = .5; P.hold = null; }
+function settle(b, x, z) { b.state = 'ground'; b.x = x; b.z = z; b.y = 0; b.vx = b.vz = b.vy = 0; b.t = 0; b.bounce = .5; P.hold = null; }
 function merge(m, h) {   // h を m に重ねて2倍にする
-  removeBlock(h); h.state = 'gone'; S.merges++; setN(m, m.n + 1); m.t = 0;
+  removeBlock(h); h.state = 'gone'; S.merges++; setN(m, m.n + 1); m.t = 0; m.vx = (m.vx + h.vx) / 2; m.vz = (m.vz + h.vz) / 2;
   burst(m.x, m.size / 2, m.z, 16, colorOf(m.n), 5); sfx.merge(m.n); save();
 }
 function doPut() {
@@ -4227,6 +4273,7 @@ const UPS = [
   { k: 'num', nm: '出てくるブロックの数', ef: l => [numStr(l), numStr(l + 1)] },
   { k: 'spd', nm: 'スポーン速度', max: MAX_SPEED, ef: l => [spawnSec(l) + '秒', spawnSec(l + 1) + '秒'] },
   { k: 'mul', nm: '金の倍率', ef: l => [mulOf(l).toFixed(1) + '倍', mulOf(l + 1).toFixed(1) + '倍'] },
+  { k: 'rock', nm: '岩の数', max: MAX_ROCKS, ef: l => [l + 1 + '個', l + 2 + '個'] },
 ];
 const canBuy = u => !(u.max && S.up[u.k] >= u.max) && S.money >= COST[u.k](S.up[u.k]);
 function buy(u) {
@@ -4372,6 +4419,12 @@ function step(dt) {
     if (b.tx !== undefined) { const k = Math.min(1, dt * 4); b.x += (b.tx - b.x) * k; b.z += (b.tz - b.z) * k; }
     if (b.y <= 0 && b.vy < 0) { b.y = 0; b.vy = 0; b.state = 'ground'; b.t = 0; b.bounce = 1; b.tx = undefined; keepIn(b); sfx.land(); }
   }
+  stepRocks(dt);
+  for (const b of blocks) if (b.state === 'ground' && (b.vx || b.vz || b.y > 0)) {
+    b.x += b.vx * dt; b.z += b.vz * dt;
+    if (b.y > 0) { b.vy -= 26 * dt; b.y += b.vy * dt; if (b.y <= 0) { b.y = 0; b.vy = 0; b.bounce = Math.max(b.bounce, .5); } }
+    const f = Math.exp(-dt * (b.y > 0 ? .8 : 4)); b.vx *= f; b.vz *= f; if (b.y <= 0 && Math.hypot(b.vx, b.vz) < .3) b.vx = b.vz = 0;
+  }
   const gr = blocks.filter(b => b.state === 'ground'), k = Math.min(1, dt * 14);
   for (let i = 0; i < gr.length; i++) {
     const a = gr[i]; if (a.state !== 'ground') continue;
@@ -4382,11 +4435,16 @@ function step(dt) {
         if (a.bounce < .6 && b.bounce < .6) { a.x += dx / 2; a.z += dz / 2; merge(a, b); }
         continue;
       }
+      { // 吹っ飛んできた勢いを相手に分ける（玉つき）
+        const ax = ox < oz ? 'vx' : 'vz', s = (ox < oz ? dx : dz) < 0 ? -1 : 1, v = (a[ax] - b[ax]) * s;
+        if (v > 1) { a[ax] -= v * .75 * s; b[ax] += v * .75 * s; sfx.land(); }
+      }
       if (ox < oz) { const m = ox * .5 * k * (dx < 0 ? -1 : 1); a.x -= m; b.x += m; } else { const m = oz * .5 * k * (dz < 0 ? -1 : 1); a.z -= m; b.z += m; }
     }
     const r = a.size / 2 + .3, dx = P.x - a.x, dz = P.z - a.z, ox = r - Math.abs(dx), oz = r - Math.abs(dz);
     if (ox > 0 && oz > 0) { if (ox < oz) { const s = dx < 0 ? -1 : 1; P.x += ox * s * .6; a.x -= ox * s * .4; } else { const s = dz < 0 ? -1 : 1; P.z += oz * s * .6; a.z -= oz * s * .4; } }
-    keepIn(a);
+    const px = a.x, pz = a.z; keepIn(a);
+    if (a.vx || a.vz) { const nx = a.x - px, nz = a.z - pz, l = Math.hypot(nx, nz); if (l > 1e-6) { const v = (a.vx * nx + a.vz * nz) / l; if (v < 0) { a.vx -= 1.6 * v * nx / l; a.vz -= 1.6 * v * nz / l; } } }   // はしやボスではね返る
   }
   { const dx = P.x - BX, dz = P.z - BZ, d = Math.hypot(dx, dz) || .01, r = 2.2; if (d < r && boss.state !== 'dead') { P.x = BX + dx / d * r; P.z = BZ + dz / d * r; } }
   P.x = Math.max(-W + .3, Math.min(W - .3, P.x)); P.z = Math.max(-H + .3, Math.min(H - .3, P.z));
@@ -4437,6 +4495,7 @@ function draw(dt, now) {
   }
   const t = mergeT || near; ring.visible = !!t;
   if (t) { ring.position.x = t.x; ring.position.z = t.z; ring.scale.setScalar(t.size * (1 + Math.sin(now * 6) * .04)); ring.material.color.set(mergeT ? 0xe8a400 : 0x2f7de0); }
+  for (const k of rocks) { k.g.position.set(k.x, k.y + ROCK_R * .95, k.z); k.g.rotation.z = -k.x / ROCK_R; }
   const g = boss.g; g.position.y = boss.y; g.position.x = BX + Math.sin(now * 40) * boss.shake * .12;
   const br = 1 + Math.sin(now * 2.4) * .025; if (boss.state === 'dead') { const q = Math.max(.01, 1 - boss.t / .35); g.scale.set(1 + (1 - q) * .8, q, 1 + (1 - q) * .8); } else g.scale.set(2 - br, br, 2 - br);
   for (let i = 0; i < NP; i++) {
