@@ -28,6 +28,8 @@ button.pill:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
 #dur{position:absolute;left:16px;right:16px;bottom:3px;height:4px;border-radius:2px;background:#ddd6ca;overflow:hidden}
 #dur i{display:block;height:100%;background:#4a9d58}
 #bPause{pointer-events:auto;position:absolute;top:calc(var(--st) + 10px);right:calc(var(--sr) + 10px);width:50px;height:50px;padding:0;display:grid;place-items:center}
+#bFast{pointer-events:auto;position:absolute;top:calc(var(--st) + 10px);right:calc(var(--sr) + 68px);height:50px;min-width:58px;padding:0 8px;font-size:17px}
+#bFast.on{background:var(--gold)}
 #xp{position:absolute;right:calc(var(--sr) + 14px);top:calc(var(--st) + 76px);width:42px;display:flex;flex-direction:column;align-items:center;gap:4px}
 #lv{font-size:18px;white-space:nowrap;background:var(--paper);border-radius:8px;padding:0 5px}
 #bar{width:32px;height:min(28vh,220px);border:3px solid var(--ink);border-radius:8px;background:var(--paper);position:relative;overflow:hidden}
@@ -94,6 +96,7 @@ dt{color:#5c564e}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
   </div>
   <div id="boss" hidden><b></b><div><i></i></div></div>
   <div id="toasts" role="status"></div>
+  <button id="bFast" class="pill"></button>
   <button id="bPause" class="pill" aria-label="一時停止"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M4 2h4v16H4zM12 2h4v16h-4z" fill="currentColor"/></svg></button>
   <div id="xp"><div id="lv"></div><div id="bar"><i></i></div><div id="xpn"></div></div>
 </div>
@@ -169,7 +172,7 @@ const shopCost = k => Math.round(SHOP[k].cost * Math.pow(1.3, S.up[k]) / 10) * 1
 
 /* ===== セーブ ===== */
 const KEY = 'kazugame-2048block-gaiden';
-const newSave = () => ({ bank: 0, up: { hp: 0, atk: 0, rate: 0, ally: 0, speed: 0, exp: 0 }, weapons: ['wood'], weapon: 'wood', clears: 0, bestTime: 0, bestBoss: 0, mute: false });
+const newSave = () => ({ bank: 0, up: { hp: 0, atk: 0, rate: 0, ally: 0, speed: 0, exp: 0 }, weapons: ['wood'], weapon: 'wood', clears: 0, bestTime: 0, bestBoss: 0, mute: false, fast: 1 });
 let S = newSave();
 try { const j = JSON.parse(localStorage.getItem(KEY)); if (j) S = Object.assign(newSave(), j, { up: Object.assign(newSave().up, j.up) }); } catch (e) {}
 if (!S.weapons.includes(S.weapon)) S.weapon = 'wood';
@@ -538,7 +541,7 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const put = (el, s) => { if (el._s !== s) { el._s = s; el.innerHTML = s; } };
 const mmss = t => `${t / 60 | 0}:${String(t % 60 | 0).padStart(2, '0')}`;
 function hud() {
-  put($('next'), G.boss ? '<b>ボスとたたかえ！</b>' : `${G.bossI === 4 ? 'ラスボス' : 'ボス'}まで <b>${G.left}</b>体`);
+  put($('next'), G.boss ? '<b>ボス戦！</b>' : `${G.bossI === 4 ? 'ラスボス' : 'ボス'}まで <b>${G.left}</b>体`);
   put($('sub'), `${mmss(G.t)}　味方 ${G.al.length}人${G.down ? `（${G.down}人ダウン）` : ''}`);
   put($('lv'), 'LV ' + G.lv); const n = need(G.lv); put($('xpn'), `${G.xp}<span>${n}</span>`); $('bar').firstChild.style.height = clamp(G.xp / n * 100, 0, 100) + '%';
   $('boss').hidden = !G.boss; if (G.boss) { put($('boss').firstChild, BOSSES[G.boss.i].name); $('boss').querySelector('i').style.width = Math.max(0, G.boss.hp / G.boss.mx * 100) + '%'; }
@@ -557,7 +560,7 @@ function tap(el, fn) {
   el.addEventListener('click', e => { if (e.detail === 0 && !el.disabled) fn(); });
 }
 function sheet(html, acts) { $('scr').hidden = false; const s = $('sheet'); s.className = 'sheet'; s.innerHTML = html; s.scrollTop = 0; for (const el of s.querySelectorAll('[data-a]')) tap(el, () => acts[el.dataset.a](el.dataset.k)); return s; }
-function play() { mode = 'play'; $('scr').hidden = true; $('hud').hidden = false; last = 0; }
+function play() { mode = 'play'; $('scr').hidden = true; $('hud').hidden = false; hudFast(); last = 0; }
 function start() { newGame(); $('toasts').innerHTML = ''; hudWeapon(); play(); toast('ゆびをすべらせて動こう。こうげきは自動！'); }
 function title() {
   mode = 'title'; newGame(); $('hud').hidden = true;
@@ -574,7 +577,7 @@ function title() {
 function help() {
   let arm = false;
   sheet(`<h2>あそびかた</h2>
-   <p>画面をさわって指をすべらせると動く。こうげきは自動。青が自分と味方、赤が敵、むらさきがボス。まん中の数字は残りHP。</p>
+   <p>画面をさわって指をすべらせると動く。こうげきは自動。青が自分と味方、赤が敵、むらさきがボス。まん中の数字は残りHP。右上の「1倍」をおすと、2倍、4倍の速さになる。</p>
    <p>レベルが上がると、味方が1人ふえて、スキルを2つから1つえらべる。</p>
    <p>500体たおすとボス、その後は300体ごとに次のボス。5体目のラスボスをたおしたらクリア。5分ごとに敵が100体くる。</p>
    <p>緑の「HP回ふくゾーン」に入ると回復して、たおれた味方ももどる。使った秒数の3倍、使えなくなる。</p>
@@ -642,6 +645,11 @@ function result(h) {
    <p class="c" style="margin-top:14px">${G.win ? 'おめでとう！' : 'ショップで強くなって、もう一度いこう！'}<br>ショップで使える経験値 ${S.bank.toLocaleString()}</p>
    <div class="row"><button class="pill go" data-a="s">ショップ</button><button class="pill" data-a="g">もう一度あそぶ</button></div><div class="small"><button data-a="t">タイトルへ</button></div>`, { s: () => shop(title), g: start, t: title });
 }
+// 早送り：1倍 → 2倍 → 4倍 → 1倍
+const FAST = [1, 2, 4];
+if (!FAST.includes(S.fast)) S.fast = 1;
+function hudFast() { const b = $('bFast'); b.textContent = S.fast + '倍'; b.className = 'pill' + (S.fast > 1 ? ' on' : ''); b.setAttribute('aria-label', `ゲームの速さ ${S.fast}倍`); }
+tap($('bFast'), () => { if (mode !== 'play') return; S.fast = FAST[(FAST.indexOf(S.fast) + 1) % FAST.length]; save(); hudFast(); snd('pick'); });
 tap($('bag'), bag); tap($('bPause'), pause);
 
 /* ===== そうさ ===== */
@@ -663,7 +671,7 @@ addEventListener('pagehide', save);
 
 /* ===== くりかえし ===== */
 let last = 0;
-function loop(t) { requestAnimationFrame(loop); const dt = last ? Math.min(.05, (t - last) / 1000) : .016; last = t; if (mode === 'play') { step(dt); hud(); } draw(); }
+function loop(t) { requestAnimationFrame(loop); const dt = last ? Math.min(.05, (t - last) / 1000) : .016; last = t; if (mode === 'play') { for (let i = 0; i < S.fast && mode === 'play'; i++) step(dt); hud(); } draw(); }
 title(); requestAnimationFrame(loop);
 </script>
 </body>
