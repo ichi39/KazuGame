@@ -739,7 +739,7 @@ function help() {
   let arm = false;
   sheet(`<h2>あそびかた</h2>
    <p>画面をさわって指をすべらせると動く。こうげきは自動。青が自分と味方、赤が敵、むらさきがボス。まん中の数字は残りHP。右上の「1倍」をおすと、2倍、4倍の速さになる。</p>
-   <p>レベルが上がると、味方が1人ふえて、スキルを2つから1つえらべる。</p>
+   <p>レベルが上がると、味方が1人ふえて、スキルを2つから1つえらべる。おぼえるスキルがなくなったら、ショップ経験値がもらえる。</p>
    <p>敵をたおしていくとボスが出る。右の点がボスの数。黒い点はたおしたボス、大きい丸は今のボス、白い点はこれからのボス。20体たおしたらクリア。</p>
    <p>2分に1回、さいがいがおきる。いんせきは当たると60ダメージ、しょうげきはでも20ダメージ。オレンジのわくの外まで、にげよう。ふん火すると、マグマの雨が10秒ふる。1つぶ3ダメージ。</p>
    <p>ゆかは、たまにこおる。こおると、すべって止まりにくい。</p>
@@ -761,13 +761,20 @@ function choices() {
   const out = [], ok = Object.keys(SKILLS).filter(k => sk(k) < SKILLS[k].max && !(['ally', 'allyhp'].includes(k) && G.lv < 3));
   const nw = Object.keys(WEAPONS).filter(k => k !== 'broken' && !S.weapons.includes(k) && G.lv >= WEAPONS[k].lv);
   if (G.weapon === 'broken' || (G.dur <= 0)) out.push('fix'); else if (nw.length && Math.random() < .35) out.push('w:' + nw[0]);
-  while (out.length < 2) out.push(ok.splice(Math.random() * ok.length | 0, 1)[0]);
+  while (out.length < 2 && ok.length) out.push(ok.splice(Math.random() * ok.length | 0, 1)[0]);
   return out.sort(() => Math.random() - .5);
 }
+const xpGift = lv => Math.round(need(lv) * .3 / 10) * 10; // おぼえるスキルがない時の、ショップ経験値
 function levelUp() {
+  const cs = choices(), at = performance.now(), gift = xpGift(G.lv - G.queue + 1);
+  if (!cs.length) { // おぼえるスキルがもうない：ゲームを止めずに、全部ショップ経験値にする
+    let x = 0; while (G.queue > 0) x += xpGift(G.lv - --G.queue);
+    S.bank += x; G.earned += x; save(); snd('lv'); if (mode !== 'play') play(); toast(`レベルアップ！ ショップ経験値 +${x.toLocaleString()}`); return;
+  }
+  if (cs.length < 2) cs.push('xp');
   mode = 'level'; snd('lv'); $('menu').className = 'off';
-  const cs = choices(), at = performance.now();
   const s = sheet(`<h2>レベルアップ！ LV ${G.lv - G.queue + 1}</h2><div id="cards">` + cs.map(k => {
+    if (k === 'xp') return `<button class="card wp" data-a="pick" data-k="xp">${SKILLS.exp.ic}<b>ショップ経験値</b><span>ショップで使える経験値 +${gift.toLocaleString()}</span><small>ためる</small></button>`;
     if (k === 'fix') return `<button class="card wp" data-a="pick" data-k="fix">${wsvg('iron')}<b>てつのけんをなおす</b><span>また新品みたいに使える</span><small>しゅうり</small></button>`;
     if (k[1] === ':') { const w = WEAPONS[k.slice(2)]; return `<button class="card wp" data-a="pick" data-k="${k}">${wsvg(k.slice(2))}<b>${w.name}</b><span>${w.eff}<br>${w.txt}</span><small>武器アンロック！</small></button>`; }
     const o = SKILLS[k], n = sk(k); return `<button class="card" data-a="pick" data-k="${k}">${o.ic}<b>${o.name}</b><span>${o.eff(n + 1)}</span><small>${n ? `スキルLV ${n} → ${n + 1}` : 'はじめて'}</small></button>`;
@@ -775,7 +782,7 @@ function levelUp() {
     pick: k => {
       if (performance.now() - at < 350 || mode !== 'level') return; // まちがって押すのをふせぐ
       snd('pick'); const old = maxHp();
-      if (k === 'fix') { G.dur = IRON_DUR; G.weapon = 'iron'; } else if (k[1] === ':') { const w = k.slice(2); S.weapons.push(w); equip(w); } else G.sk[k] = sk(k) + 1;
+      if (k === 'xp') { S.bank += gift; G.earned += gift; } else if (k === 'fix') { G.dur = IRON_DUR; G.weapon = 'iron'; } else if (k[1] === ':') { const w = k.slice(2); S.weapons.push(w); equip(w); } else G.sk[k] = sk(k) + 1;
       if (k === 'hp') G.p.hp = Math.min(maxHp(), G.p.hp + maxHp() - old + maxHp() * .15);
       hudWeapon(); save(); G.queue--; let f = 0; for (const e of G.en) if (checkFlee(e)) f++; if (f > 2) toast('弱い敵がにげだした！');
       if (G.queue > 0) levelUp(); else play();
